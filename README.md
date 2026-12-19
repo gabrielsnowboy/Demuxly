@@ -34,7 +34,7 @@ Under **Volume**, drag the slider to make the audio louder or quieter, up to ±4
 
 ### Save just part of a track
 
-Choose **Part of it** under **What to save**, then drag the two handles, drag on the waveform above them, or type a start and end time, such as `1:23.5`. **Hear start** and **Hear end** play the first and last 4 seconds of the part so you can check the cut before saving. WAV and MP3 are cut to the exact sample; **Original** keeps the audio untouched and marks the start and end inside the file, which players follow. With a video link, only the audio for that part is downloaded when the file allows it.
+Above the waveform, switch **Whole track** to **Part of it**. Then drag the two handles under the waveform, drag the edges of the orange part on the waveform itself, or type a start and end time such as `1:23.5`. While a part is chosen, every preview plays only that part. **Play part** plays the whole selection, and the two **Hear** buttons play its first and last 4 seconds, so you can check the cut before saving.
 
 ## How to use it
 
@@ -62,7 +62,7 @@ Demuxly shows the file's size, length and resolution, and lists its audio tracks
 
 **To change the volume:** move the **Volume** slider or click **Normalize**. Keep the peak below 0 dB, and check that the message under the readouts is green before saving.
 
-**To save only part of the track:** under **What to save**, choose **Part of it**. Then drag the handles or drag on the waveform, or type exact times such as `1:23.5`. Use **Hear start** and **Hear end** to check the cut.
+**To save only part of the track:** above the waveform, choose **Part of it**. Then drag the handles or the edges of the orange part, or type exact times such as `1:23.5`. Use **Play part** and the **Hear** buttons to check the cut.
 
 Change the **File name** if you like, then click **Extract audio**. The file goes to your browser's Downloads folder. **Save again** downloads another copy, and the player under it lets you listen to the result.
 
