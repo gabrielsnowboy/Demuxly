@@ -1,10 +1,12 @@
-# Video-to-Audio Extractor
+# Demuxly
 
-Pull any audio track out of a video and save it as M4A, MP3, WAV or the original format. Runs entirely in your browser; nothing is uploaded.
+**Video to Audio Extractor**
 
-**[Open the app](https://YOUR-USERNAME.github.io/video-to-audio-extractor/)**
+Pull any audio track out of a video and save it as M4A, MP3, WAV or the original format. Open a file from your computer or paste a link to a video file. Runs entirely in your browser; nothing is uploaded.
 
-![Video-to-Audio Extractor with a video open, showing its six audio tracks and the save options](docs/screenshot.png)
+**[Open the app](https://gabrielsnowboy.github.io/demuxly/)**
+
+![Demuxly with a video open from a link, showing its audio tracks and the save options](docs/screenshot.png)
 
 ## What it does
 
@@ -16,15 +18,39 @@ Open an MP4, MOV, M4V, MKV or WebM video and the app lists every audio track it 
 | **WAV** | Uncompressed 16-bit audio, ready for editing. Surround tracks can be kept as-is or mixed to stereo. |
 | **MP3** | Stereo MP3 at 128, 192, 256 or 320 kb/s. |
 
+### See the audio
+
+The selected track is drawn as a waveform, so you can spot speech, music and silence at a glance. Click anywhere on it to listen from that point; a line follows the audio as it plays. Tracks up to an hour long are drawn as soon as you open the video; for longer tracks and for video links, click **Draw waveform** (with links this downloads the track's audio).
+
+### Save just part of a track
+
+Choose **Part of it** under **What to save**, then drag the two handles, drag on the waveform above them, or type a start and end time, such as `1:23.5`. **Hear start** and **Hear end** play the first and last 4 seconds of the part so you can check the cut before saving. WAV and MP3 are cut to the exact sample; **Original** keeps the audio untouched and marks the start and end inside the file, which players follow. With a video link, only the audio for that part is downloaded when the file allows it.
+
 ## How to use it
 
-1. Open the app link above in **Chrome** or **Edge**, or download `index.html` and double-click it. It works offline.
-2. Drop a video onto the page, or click to choose one.
-3. Pick an audio track, choose a format, and click **Extract audio**.
+1. Open the app link above in **Chrome** or **Edge**, or download `index.html` and double-click it.
+2. Drop a video onto the page or click to choose one, **or** paste a link to a video file and click **Open link**.
+3. Pick an audio track and choose a format.
+4. Optionally choose **Part of it** and set the start and end.
+5. Click **Extract audio**.
+
+## Video links
+
+Paste a link that points straight to a video file, such as `https://example.com/videos/talk.mp4`.
+
+- When the site allows it, the app downloads only the parts it needs. For many MP4 files that is little more than the audio itself; the app shows how much it will download before you save.
+- MKV and WebM files mix their audio through the whole video, so saving a track from a link downloads the whole file.
+- If a site only sends whole files, the app downloads the video first, then works on it.
+
+Links that **won't** work:
+
+- **YouTube, TikTok, Instagram, Facebook, X, Vimeo, Twitch and similar sites.** Their links open a web page with a player, not a video file, and those sites don't allow other apps to save their videos. For your own uploads, download the video from the site (on YouTube: YouTube Studio → Content → ⋮ → Download), then open the file.
+- **Sites that block other pages from reading their files.** Most websites do this. Download the video and open the file instead.
+- **`http://` links** when the app is opened from GitHub Pages, because secure pages can't load insecure links.
 
 ## Privacy
 
-The video is read directly from your computer by your browser. Nothing is sent to a server, and large files are fine because the app reads them in pieces.
+Videos on your computer are read directly by your browser. Nothing is sent to a server, and large files are fine because the app reads them in pieces. Links are fetched straight from the video's own site.
 
 ## Limits
 
