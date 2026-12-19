@@ -1,10 +1,12 @@
+<p align="center"><img src="docs/logo.png" alt="Demuxly logo" width="220"></p>
+
 # Demuxly
 
 **Video to Audio Extractor**
 
 Pull any audio track out of a video and save it as M4A, MP3, WAV or the original format. Open a file from your computer or paste a link to a video file. Runs entirely in your browser; nothing is uploaded.
 
-**[Open the app](https://gabrielsnowboy.github.io/demuxly/)**
+**[Open the app](https://gabrielsnowboy.github.io/Demuxly/)**
 
 ![Demuxly with a video open from a link, showing its audio tracks and the save options](docs/screenshot.png)
 
@@ -28,11 +30,36 @@ Choose **Part of it** under **What to save**, then drag the two handles, drag on
 
 ## How to use it
 
-1. Open the app link above in **Chrome** or **Edge**, or download `index.html` and double-click it.
-2. Drop a video onto the page or click to choose one, **or** paste a link to a video file and click **Open link**.
-3. Pick an audio track and choose a format.
-4. Optionally choose **Part of it** and set the start and end.
-5. Click **Extract audio**.
+Open **[Demuxly](https://gabrielsnowboy.github.io/Demuxly/)** in **Chrome** or **Edge**. To use it offline, download [`index.html`](index.html) and double-click it instead.
+
+### 1. Open a video
+
+- **From your computer:** drag the video onto the page, or click the drop zone and choose it.
+- **From the web:** paste a direct link to a video file, such as `https://example.com/talk.mp4`, and click **Open link**. See [Video links](#video-links) for which links work.
+
+Demuxly shows the file's size, length and resolution, and lists its audio tracks.
+
+### 2. Pick the audio track
+
+- Each track shows its language, name, codec and channels. The track marked **Default** is the one players use.
+- Press **Listen** to hear 15 seconds of a track, or **click anywhere on the waveform** to listen from that point.
+
+### 3. Choose how to save it
+
+| Choose | When to use it |
+|---|---|
+| **Original** | You want the best quality and the fastest save. The audio is copied exactly as it is. |
+| **WAV** | You'll edit the audio in Audacity, Premiere, DaVinci Resolve or similar. |
+| **MP3** | You want a small file that plays everywhere. 192 kb/s suits most uses. |
+
+**To save only part of the track:** under **What to save**, choose **Part of it**. Then drag the handles or drag on the waveform, or type exact times such as `1:23.5`. Use **Hear start** and **Hear end** to check the cut.
+
+Change the **File name** if you like, then click **Extract audio**. The file goes to your browser's Downloads folder. **Save again** downloads another copy, and the player under it lets you listen to the result.
+
+> **Tips**
+> - Dolby Digital, DTS and TrueHD tracks can only be saved as **Original**. The file plays in VLC.
+> - For video links, Demuxly shows how much it will download before you save.
+> - Nothing is uploaded: the video is read by your browser on your own computer.
 
 ## Video links
 
