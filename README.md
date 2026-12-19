@@ -24,6 +24,14 @@ Open an MP4, MOV, M4V, MKV or WebM video and the app lists every audio track it 
 
 The selected track is drawn as a waveform, so you can spot speech, music and silence at a glance. Click anywhere on it to listen from that point; a line follows the audio as it plays. Tracks up to an hour long are drawn as soon as you open the video; for longer tracks and for video links, click **Draw waveform** (with links this downloads the track's audio).
 
+### Set the volume
+
+Under **Volume**, drag the slider to make the audio louder or quieter, up to ±48 dB. Demuxly shows the **peak** (the loudest point), the **average** level, and how much room is left before the **limit**, the loudest level a file can hold. Anything louder than that distorts.
+
+- The waveform is drawn at its real level. The dashed red lines mark the limit, and any part pushed past it turns red.
+- **Normalize** sets the volume so the loudest point sits at −1 dB, just under the limit. It's an easy way to make clips from different videos play at a similar volume.
+- Previews play at the new volume, and WAV and MP3 files are saved with it. **Original** copies the audio unchanged, so it's available only at 0 dB.
+
 ### Save just part of a track
 
 Choose **Part of it** under **What to save**, then drag the two handles, drag on the waveform above them, or type a start and end time, such as `1:23.5`. **Hear start** and **Hear end** play the first and last 4 seconds of the part so you can check the cut before saving. WAV and MP3 are cut to the exact sample; **Original** keeps the audio untouched and marks the start and end inside the file, which players follow. With a video link, only the audio for that part is downloaded when the file allows it.
@@ -51,6 +59,8 @@ Demuxly shows the file's size, length and resolution, and lists its audio tracks
 | **Original** | You want the best quality and the fastest save. The audio is copied exactly as it is. |
 | **WAV** | You'll edit the audio in Audacity, Premiere, DaVinci Resolve or similar. |
 | **MP3** | You want a small file that plays everywhere. 192 kb/s suits most uses. |
+
+**To change the volume:** move the **Volume** slider or click **Normalize**. Keep the peak below 0 dB, and check that the message under the readouts is green before saving.
 
 **To save only part of the track:** under **What to save**, choose **Part of it**. Then drag the handles or drag on the waveform, or type exact times such as `1:23.5`. Use **Hear start** and **Hear end** to check the cut.
 

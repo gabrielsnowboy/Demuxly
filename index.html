@@ -153,6 +153,30 @@ section[hidden] { display: none !important; }
 .tlen span { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .tlen b { font: 600 16px var(--mono); font-variant-numeric: tabular-nums; padding-block: 6px; }
 @media (max-width: 560px) { .tlen { margin-left: 0; text-align: left; } }
+/* Volume */
+.vol { display: grid; gap: 10px; }
+.vol-head { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
+.vol-head .lbl { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.vol-row { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
+.vol-row input[type=range] { flex: 1 1 220px; min-width: 0; accent-color: var(--accent); }
+.vol-row output { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; min-width: 8ch; text-align: right; }
+.levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lvl { border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; background: var(--tint); display: grid; gap: 3px; }
+.lvl span { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.lvl b { font: 600 15px var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .lvl { padding: 8px 9px; } .lvl span { font-size: 10.5px; letter-spacing: 0.03em; } .lvl b { font-size: 13.5px; } }
+.meter .over { background: var(--bad); border-radius: 0; }
+.lvl.ok b { color: var(--ok); } .lvl.warn b { color: var(--warn); } .lvl.bad b { color: var(--bad); }
+.meter { position: relative; height: 10px; border-radius: 99px; background: var(--tint); border: 1px solid var(--line); overflow: hidden; }
+.meter i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 99px; }
+.meter .rms { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.meter .pk { width: 3px; background: var(--ink); border-radius: 0; }
+.meter .lim { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--bad); }
+.meter-scale { position: relative; height: 14px; font: 500 10.5px var(--mono); color: var(--muted); }
+.meter-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.meter-scale span:first-child { transform: none; } .meter-scale span:last-child { transform: translateX(-100%); }
+.vol-msg { margin: 0; font-size: 13.5px; }
+.vol-msg.ok { color: var(--ok); } .vol-msg.warn { color: var(--warn); } .vol-msg.bad { color: var(--bad); } .vol-msg.muted { color: var(--muted); }
 .opts { display: flex; gap: 14px 24px; flex-wrap: wrap; align-items: end; }
 .field { display: grid; gap: 6px; min-width: 0; flex: 1 1 280px; }
 .field label, .field .lbl { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -295,6 +319,26 @@ footer { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px 18px; f
           </div>
           <p class="note" id="trim-note">Type times like 1:23.5 or drag the handles. “Hear start” plays the first 4 seconds of the part; “Hear end” plays its last 4.</p>
         </div>
+      </div>
+      <div class="vol" id="vol-field">
+        <div class="vol-head"><span class="lbl">Volume</span>
+          <button type="button" class="chip-btn" id="vol-norm" title="Make the loudest point −1 dB, just under the limit">Normalize</button>
+          <button type="button" class="chip-btn" id="vol-reset">Reset</button></div>
+        <div class="vol-row">
+          <label class="sr" for="gain">Volume change in decibels</label>
+          <input type="range" id="gain" min="-48" max="48" step="0.1" value="0">
+          <output id="gainv" for="gain">0.0 dB</output>
+        </div>
+        <div class="levels">
+          <div class="lvl" id="lvl-peak"><span>Peak</span><b id="peakv">–</b></div>
+          <div class="lvl" id="lvl-avg"><span>Average (RMS)</span><b id="avgv">–</b></div>
+          <div class="lvl" id="lvl-head"><span>To the limit</span><b id="headv">–</b></div>
+        </div>
+        <div>
+          <div class="meter" aria-hidden="true"><i class="rms" id="m-rms"></i><i class="over" id="m-over"></i><i class="pk" id="m-pk"></i><i class="lim" id="m-lim"></i></div>
+          <div class="meter-scale" id="m-scale"></div>
+        </div>
+        <p class="vol-msg muted" id="vol-msg"></p>
       </div>
       <div class="opts">
         <div class="field" id="chan-field" hidden>
@@ -2146,7 +2190,9 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     }
     $('chan-keep-l').textContent = `Keep ${chLabel(t.channels)}`;
     resetTrim(t);
+    $('gain').value = 0;
     showWave(t);
+    updCopyForGain();
     updFormat();
     $('result').hidden = true;
   }
@@ -2161,6 +2207,16 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     if (sp) n += ` (${nameTime(sp.from)}-${nameTime(sp.end, true)})`;
     return safeName(n);
   }
+  function updCopyForGain() {
+    const t = state.track; if (!t) return;
+    const ext = copyExt(t), changed = gainDb() !== 0;
+    $('fmt-copy').disabled = !ext || changed; $('f-copy').classList.toggle('off', !ext || changed);
+    if (ext) $('copy-desc').textContent = changed ? 'Copies the audio unchanged, so it can’t change the volume. Set Volume back to 0 dB to use it.' : COPY_DESC[ext];
+    if (changed && $('fmt-copy').checked) {
+      const alt = !$('fmt-mp3').disabled ? 'mp3' : !$('fmt-wav').disabled ? 'wav' : null;
+      $('fmt-copy').checked = false; if (alt) $('fmt-' + alt).checked = true;
+    }
+  }
   function updFormat() {
     document.querySelectorAll('.fmt').forEach(el => el.classList.toggle('on', el.querySelector('input').checked && !el.querySelector('input').disabled));
     const f = currentFmt(), t = state.track;
@@ -2169,7 +2225,72 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     $('outname').value = ext ? defaultName() + '.' + ext : '';
     $('go').disabled = !ext;
     updRemoteNote();
+    updLevels();
   }
+
+  /* ---------- volume ---------- */
+  const gainDb = () => +$('gain').value;
+  const gainLin = () => Math.pow(10, gainDb() / 20);
+  const dbStr = (d) => (d > 0.05 ? '+' : d < -0.05 ? '−' : '') + Math.abs(d).toFixed(1) + ' dB';
+  const toDb = (v) => v > 1e-9 ? 20 * Math.log10(v) : -Infinity;
+  // Peak and RMS of the track (or the chosen part), from the waveform's measurements.
+  function measure(t) {
+    const w = waves.get(t), dur = trackDur(t); if (!w || !w.filled || !dur) return null;
+    const sp = getSpan();
+    const b0 = sp ? Math.floor(sp.from / dur * WAVE_N) : 0;
+    const b1 = Math.min(w.filled, sp ? Math.ceil(Math.min(sp.end, dur) / dur * WAVE_N) : WAVE_N);
+    let pk = 0, ss = 0, n = 0;
+    for (let b = b0; b < b1; b++) { if (w.pk[b] > pk) pk = w.pk[b]; ss += w.ss[b]; n += w.cnt[b]; }
+    if (!n) return null;
+    return { peak: toDb(pk), rms: toDb(Math.sqrt(ss / n)), partial: !w.done };
+  }
+  const METER_MIN = -48, METER_MAX = 6;
+  const meterPos = (d) => Math.max(0, Math.min(100, (Math.max(METER_MIN, d) - METER_MIN) / (METER_MAX - METER_MIN) * 100));
+  $('m-scale').innerHTML = [-48, -36, -24, -12, -6, 0, 6].map(d => `<span style="left:${meterPos(d)}%">${d > 0 ? '+' + d : d}</span>`).join('');
+  $('m-lim').style.left = `calc(${meterPos(0)}% - 1px)`;
+  function updLevels() {
+    const t = state.track; if (!t) return;
+    const g = gainDb(); $('gainv').textContent = dbStr(g);
+    const m = measure(t), msg = $('vol-msg');
+    const setLvl = (id, cls) => { $(id).className = 'lvl' + (cls ? ' ' + cls : ''); };
+    $('vol-norm').disabled = !m || m.partial;
+    $('vol-norm').title = m && m.partial ? 'Available once the waveform has finished drawing' : 'Make the loudest point −1 dB, just under the limit';
+    if (!m) {
+      $('peakv').textContent = $('avgv').textContent = $('headv').textContent = '–';
+      ['lvl-peak', 'lvl-avg', 'lvl-head'].forEach(id => setLvl(id));
+      $('m-rms').style.width = '0'; $('m-pk').style.left = '0'; $('m-over').style.width = '0';
+      msg.className = 'vol-msg muted';
+      msg.textContent = state.decodable.get(t) ? 'Levels appear once the waveform above is drawn.' : `This browser can’t decode ${codecLabel(t)}, so its level can’t be measured or changed.`;
+      $('gain').disabled = $('vol-reset').disabled = !state.decodable.get(t);
+      return;
+    }
+    $('gain').disabled = $('vol-reset').disabled = false;
+    const peak = m.peak + g, rms = m.rms + g, room = -peak;
+    $('peakv').textContent = isFinite(peak) ? dbStr(peak).replace('+', '+') : 'silent';
+    $('avgv').textContent = isFinite(rms) ? dbStr(rms) : 'silent';
+    $('headv').textContent = isFinite(room) ? (room >= 0 ? dbStr(room).replace(/^[+−]/, '') + ' left' : dbStr(-room).replace(/^[+−]/, '') + ' over') : '–';
+    setLvl('lvl-peak', peak > 0.05 ? 'bad' : peak > -1 ? 'warn' : 'ok');
+    setLvl('lvl-head', room < -0.05 ? 'bad' : room < 1 ? 'warn' : 'ok');
+    setLvl('lvl-avg', rms < -30 ? 'warn' : '');
+    $('m-rms').style.width = meterPos(rms) + '%';
+    $('m-pk').style.left = `calc(${meterPos(peak)}% - 1.5px)`;
+    const over = peak > 0 ? meterPos(peak) - meterPos(0) : 0;
+    $('m-over').style.left = meterPos(0) + '%'; $('m-over').style.width = over + '%';
+    const what = getSpan() ? 'this part' : 'this track', est = m.partial ? ' (measuring… so far)' : '';
+    if (!isFinite(peak)) { msg.className = 'vol-msg muted'; msg.textContent = `${what[0].toUpperCase() + what.slice(1)} is silent.`; }
+    else if (peak > 0.05) { msg.className = 'vol-msg bad'; msg.textContent = `Too loud: the peaks go ${dbStr(peak).replace('+', '')} over the limit and will distort (shown in red on the waveform). Lower the volume or click Normalize.${est}`; }
+    else if (peak > -1) { msg.className = 'vol-msg warn'; msg.textContent = `Right at the limit. Some players may distort it slightly; −1 dB or lower is safer.${est}`; }
+    else if (rms < -30) { msg.className = 'vol-msg warn'; msg.textContent = `Quiet: ${what} may be hard to hear next to other sounds. Raise the volume or click Normalize.${est}`; }
+    else { msg.className = 'vol-msg ok'; msg.textContent = `Good level: the loudest point is ${dbStr(room).replace(/^[+−]/, '')} under the limit.${est}`; }
+  }
+  function setGain(db) {
+    $('gain').value = Math.max(-48, Math.min(48, Math.round(db * 10) / 10));
+    if (state.preview && state.preview.gain) state.preview.gain.gain.value = gainLin();
+    updCopyForGain(); updFormat(); drawWaves(); $('result').hidden = true;
+  }
+  $('gain').addEventListener('input', () => setGain(+$('gain').value));
+  $('vol-reset').addEventListener('click', () => setGain(0));
+  $('vol-norm').addEventListener('click', () => { const m = measure(state.track); if (m && isFinite(m.peak)) setGain(Math.floor((-1 - m.peak) * 10) / 10); });
   function updRemoteNote() {
     const t = state.track, sp = getSpan(), rn = $('remote-note');
     const dl = t ? linkDownloadSize(t, sp ? sp.from : 0, sp ? sp.to : Infinity) : 0;
@@ -2301,7 +2422,7 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
   }
   async function buildWave(t) {
     const dur = trackDur(t);
-    const w = { lo: new Float32Array(WAVE_N), hi: new Float32Array(WAVE_N), filled: 0, done: false, failed: null, ac: new AbortController() };
+    const w = { lo: new Float32Array(WAVE_N), hi: new Float32Array(WAVE_N), pk: new Float32Array(WAVE_N), ss: new Float64Array(WAVE_N), cnt: new Float64Array(WAVE_N), filled: 0, done: false, failed: null, ac: new AbortController() };
     waves.set(t, w); updWaveStatus(t);
     let pos = 0, last = 0;
     const sink = {
@@ -2311,14 +2432,20 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
         for (let i = 0; i < n;) {
           const b = Math.min(WAVE_N - 1, Math.floor((pos + i) / per));
           const stop = Math.min(n, Math.ceil((b + 1) * per - pos));
-          let lo = w.lo[b], hi = w.hi[b];
-          for (let j = i; j < Math.max(stop, i + 1); j++) { const v = (L[j] + R[j]) * 0.5; if (v < lo) lo = v; if (v > hi) hi = v; }
-          w.lo[b] = lo; w.hi[b] = hi; i = Math.max(stop, i + 1);
+          let lo = w.lo[b], hi = w.hi[b], pk = w.pk[b], ss = 0;
+          const e = Math.max(stop, i + 1);
+          for (let j = i; j < e; j++) {
+            const l = L[j], r = R[j], v = (l + r) * 0.5;
+            if (v < lo) lo = v; if (v > hi) hi = v;
+            const al = l < 0 ? -l : l, ar = r < 0 ? -r : r; if (al > pk) pk = al; if (ar > pk) pk = ar;
+            ss += (l * l + r * r) * 0.5;
+          }
+          w.lo[b] = lo; w.hi[b] = hi; w.pk[b] = pk; w.ss[b] += ss; w.cnt[b] += e - i; i = e;
           w.filled = Math.max(w.filled, b + 1);
         }
         pos += n;
         const now = performance.now();
-        if (now - last > 120) { last = now; updWaveStatus(t); if (state.track === t) drawWaves(); }
+        if (now - last > 120) { last = now; updWaveStatus(t); if (state.track === t) { drawWaves(); updLevels(); } }
       },
     };
     try {
@@ -2328,7 +2455,7 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
       if (e && e.name === 'AbortError') return;
       console.error(e); w.failed = (e && e.message) || 'decoding error';
     }
-    updWaveStatus(t); if (state.track === t) drawWaves();
+    updWaveStatus(t); if (state.track === t) { drawWaves(); updLevels(); }
   }
 
   function sizeCanvas(c) {
@@ -2346,16 +2473,25 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     g.clearRect(0, 0, W, H);
     g.fillStyle = cssVar('--line'); g.fillRect(0, Math.round(mid - dpr / 2), W, Math.max(1, Math.round(dpr)));
     if (w && w.filled) {
-      let peak = 0.02; for (let i = 0; i < w.filled; i++) peak = Math.max(peak, -w.lo[i], w.hi[i]);
-      const scale = (H / 2 - 2 * dpr) / peak, step = Math.max(1, Math.round(2 * dpr)), barW = Math.max(1, step - Math.round(dpr * 0.6));
+      // True level: the limit (0 dB, full scale) sits at 80% of the height; louder shows above it in red.
+      const gain = gainLin(), scale = (H / 2 - 2 * dpr) * 0.8, lim = Math.round(scale), bad = cssVar('--bad');
+      const step = Math.max(1, Math.round(2 * dpr)), barW = Math.max(1, step - Math.round(dpr * 0.6));
       for (let x = 0; x < W; x += step) {
         const b0 = Math.floor(x / W * WAVE_N), b1 = Math.max(b0 + 1, Math.floor((x + step) / W * WAVE_N));
         if (b0 >= w.filled) break;
         let lo = 0, hi = 0; for (let b = b0; b < Math.min(b1, w.filled); b++) { if (w.lo[b] < lo) lo = w.lo[b]; if (w.hi[b] > hi) hi = w.hi[b]; }
-        const y0 = Math.min(mid - dpr, mid - hi * scale), y1 = Math.max(mid + dpr, mid - lo * scale);
+        const top = Math.min(hi * gain * scale, H / 2), bot = Math.min(-lo * gain * scale, H / 2);
+        const y0 = Math.min(mid - dpr, mid - top), y1 = Math.max(mid + dpr, mid + bot);
         g.fillStyle = colorAt((x + step / 2) / W * dur);
         g.fillRect(x, y0, barW, y1 - y0);
+        g.fillStyle = bad;
+        if (top > lim) g.fillRect(x, y0, barW, top - lim);
+        if (bot > lim) g.fillRect(x, mid + lim, barW, bot - lim);
       }
+      // Limit lines
+      g.fillStyle = bad; g.globalAlpha = 0.55;
+      for (let x = 0; x < W; x += 8 * dpr) { g.fillRect(x, mid - lim - dpr / 2, 4 * dpr, Math.max(1, dpr)); g.fillRect(x, mid + lim - dpr / 2, 4 * dpr, Math.max(1, dpr)); }
+      g.globalAlpha = 1;
     }
     if (dur) for (const [tm, col, wd] of marks) {
       if (tm == null || tm < 0) continue;
@@ -2428,7 +2564,9 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
       if (!sink.n) throw new Error('No audio in that part of the track.');
       const buf = p.ctx.createBuffer(sink.ch, sink.n, sink.rate);
       for (let c = 0; c < sink.ch; c++) { const d = buf.getChannelData(c); let o = 0; for (const ch of sink.chunks) { d.set(ch[c], o); o += ch[c].length; } }
-      p.node = p.ctx.createBufferSource(); p.node.buffer = buf; p.node.connect(p.ctx.destination);
+      p.node = p.ctx.createBufferSource(); p.node.buffer = buf;
+      p.gain = p.ctx.createGain(); p.gain.gain.value = gainLin();
+      p.node.connect(p.gain); p.gain.connect(p.ctx.destination);
       p.node.onended = () => { if (state.preview === p) stopPreview(); };
       p.node.start();
       p.from = from; p.t0 = p.ctx.currentTime;
@@ -2463,7 +2601,12 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
       let blob;
       if (f === 'copy') blob = await extractCopy(t, opts);
       else {
-        const sink = f === 'wav' ? new WavSink(document.querySelector('input[name=chan]:checked').value === 'stereo') : new Mp3Sink(+$('kbps').value);
+        const inner = f === 'wav' ? new WavSink(document.querySelector('input[name=chan]:checked').value === 'stereo') : new Mp3Sink(+$('kbps').value);
+        const gl = gainLin();
+        const sink = gl === 1 ? inner : {
+          push(planes, rate) { inner.push(planes.map(p => { const o = new Float32Array(p.length); for (let i = 0; i < p.length; i++) o[i] = p[i] * gl; return o; }), rate); },
+          finish() { return inner.finish(); },
+        };
         await decodeTrack(t, opts, sink);
         $('pstage').textContent = 'Finishing…';
         blob = sink.finish();
