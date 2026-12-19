@@ -318,16 +318,16 @@ h2 { margin-bottom: 8px; }
       <h1>Demuxly</h1>
       <p class="subtitle">Video to Audio Extractor</p>
     </div>
-    <p class="lede">Open a video or paste a link, pick an audio track, and save it as an audio file. Nothing is uploaded.</p>
+    <p class="lede">Open a video or audio file, or paste a link. Pick a track, cut the part you want, set the volume and save it. Nothing is uploaded.</p>
   </header>
 
   <section id="s-source">
-    <h2><span class="step">01</span> Video</h2>
+    <h2><span class="step">01</span> Video or audio</h2>
     <div class="source">
       <div class="source-main">
-        <div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose a video file">
+        <div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose a video or audio file">
           <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="var(--muted)" stroke-width="2.4"><rect x="4" y="9" width="24" height="22" rx="3"/><path d="M28 16l8-5v18l-8-5"/></svg>
-          <span><strong>Drop a video here, or click to choose</strong><span class="formats">MP4 · MOV · M4V · MKV · WebM</span></span>
+          <span><strong>Drop a video or audio file, or click to choose</strong><span class="formats">MP4 · MOV · MKV · WebM · MP3 · WAV · M4A · FLAC · OGG</span></span>
         </div>
         <div id="filebar" class="filebar" hidden>
           <div class="finfo">
@@ -337,12 +337,12 @@ h2 { margin-bottom: 8px; }
           <button class="btn" id="change" type="button">Choose another</button>
         </div>
       </div>
-      <input type="file" id="file" accept="video/*,.mkv,.webm,.mov,.m4v,.mp4" class="sr" tabindex="-1">
+      <input type="file" id="file" accept="video/*,audio/*,.mkv,.mka,.webm,.weba,.mov,.m4v,.mp4,.m4a,.mp3,.wav,.flac,.ogg,.oga,.opus,.aac,.aif,.aiff" class="sr" tabindex="-1">
       <form class="linkrow" id="linkform" novalidate>
         <label for="url" class="sr">Video link</label>
-        <input type="url" id="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="…or paste a link to a video file">
+        <input type="url" id="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="…or paste a link to a video or audio file">
         <button class="btn" type="submit" id="openlink">Open link</button>
-        <p class="linkhint">Direct links to MP4, MOV, MKV or WebM files. YouTube and social media links won’t work.</p>
+        <p class="linkhint">Direct links to video or audio files. YouTube and social media links won’t work.</p>
       </form>
     </div>
   </section>
@@ -461,7 +461,7 @@ h2 { margin-bottom: 8px; }
   </section>
 
   <footer>
-    <span>Works in Chrome or Edge. Videos on your computer work offline; links need an internet connection.</span>
+    <span>Works in Chrome or Edge. Files on your computer work offline; links need an internet connection.</span>
   </footer>
 </div>
 
@@ -1639,6 +1639,190 @@ async function mkvIterate(t, { from = 0, to = Infinity, onProgress, signal } = {
   if (batch.length) await cb(batch);
 }
 
+
+/* ---------------- Audio files ---------------- */
+
+/* WAV: read straight from the file in pieces, like PCM tracks in MOV files. */
+async function openWav(file) {
+  const h = await readBytes(file, 0, 12);
+  let p = 12, fmt = null, data = null;
+  while (p + 8 <= file.size && !(fmt && data)) {
+    const ch = await readBytes(file, p, 8);
+    const id = fcc(ch, 0), size = ch[4] | (ch[5] << 8) | (ch[6] << 16) | (ch[7] * 16777216);
+    if (id === 'fmt ') {
+      const b = await readBytes(file, p + 8, Math.min(size, 64));
+      let tag = b[0] | (b[1] << 8);
+      const channels = b[2] | (b[3] << 8), rate = b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] * 16777216);
+      const block = b[12] | (b[13] << 8), bits = b[14] | (b[15] << 8);
+      if (tag === 0xFFFE && b.length >= 26) tag = b[24] | (b[25] << 8);
+      fmt = { tag, channels, rate, block, bits };
+    } else if (id === 'data') {
+      let len = size;
+      if (!len || len === 0xFFFFFFFF || p + 8 + len > file.size) len = file.size - p - 8;
+      data = { off: p + 8, len };
+    }
+    p += 8 + size + (size & 1);
+  }
+  if (!fmt || !data) throw new Error('This WAV file is damaged: it has no audio format or no audio data.');
+  if (fmt.tag !== 1 && fmt.tag !== 3) throw new Error('This WAV file uses a compressed format this app can’t read. Plain PCM and float WAV files work.');
+  const t = audioTrack(file, 'pcm');
+  t.channels = fmt.channels; t.sampleRate = fmt.rate; t.bits = fmt.bits;
+  t.pcm = { bits: fmt.bits, be: false, float: fmt.tag === 3, signed: fmt.bits > 8 };
+  t.bytesPerFrame = fmt.block || fmt.channels * fmt.bits / 8;
+  const step = Math.max(t.bytesPerFrame, Math.floor((1 << 20) / t.bytesPerFrame) * t.bytesPerFrame);
+  t.pcmChunks = [];
+  const usable = data.len - (data.len % t.bytesPerFrame);
+  for (let o = 0; o < usable; o += step) { const n = Math.min(step, usable - o); t.pcmChunks.push([data.off + o, n, n / t.bytesPerFrame]); }
+  t.bytes = usable; t.duration = usable / t.bytesPerFrame / fmt.rate;
+  t.bitrate = fmt.rate * fmt.channels * fmt.bits;
+  return audioSource(file, 'WAV', t);
+}
+
+/* AIFF / AIFF-C: big-endian PCM, read in pieces. */
+async function openAiff(file) {
+  const h = await readBytes(file, 0, 12), aifc = fcc(h, 8) === 'AIFC';
+  let p = 12, comm = null, data = null;
+  while (p + 8 <= file.size && !(comm && data)) {
+    const ch = await readBytes(file, p, 8), id = fcc(ch, 0), size = u32(ch, 4);
+    if (id === 'COMM') {
+      const b = await readBytes(file, p + 8, Math.min(size, 64));
+      const e = ((b[8] & 0x7f) << 8) | b[9]; let m = 0; for (let i = 0; i < 8; i++) m = m * 256 + b[10 + i];
+      const rate = Math.round(m * Math.pow(2, e - 16383 - 63));
+      comm = { channels: u16(b, 0), bits: u16(b, 6), rate, comp: aifc && b.length >= 22 ? fcc(b, 18) : 'NONE' };
+    } else if (id === 'SSND') {
+      const b = await readBytes(file, p + 8, 8);
+      const off = p + 16 + u32(b, 0); let len = size - 8 - u32(b, 0);
+      if (off + len > file.size) len = file.size - off;
+      data = { off, len };
+    }
+    p += 8 + size + (size & 1);
+  }
+  if (!comm || !data) throw new Error('This AIFF file is damaged: it has no audio format or no audio data.');
+  const le = comm.comp === 'sowt', fl = comm.comp === 'fl32' || comm.comp === 'FL32';
+  if (!['NONE', 'twos', 'sowt', 'fl32', 'FL32'].includes(comm.comp)) throw new Error('This AIFF-C file is compressed in a way this app can’t read.');
+  const t = audioTrack(file, 'pcm');
+  t.channels = comm.channels; t.sampleRate = comm.rate; t.bits = fl ? 32 : comm.bits;
+  t.pcm = { bits: t.bits, be: !le, float: fl, signed: true };
+  t.bytesPerFrame = comm.channels * Math.ceil(t.bits / 8);
+  const step = Math.max(t.bytesPerFrame, Math.floor((1 << 20) / t.bytesPerFrame) * t.bytesPerFrame);
+  t.pcmChunks = [];
+  const usable = data.len - (data.len % t.bytesPerFrame);
+  for (let o = 0; o < usable; o += step) { const n = Math.min(step, usable - o); t.pcmChunks.push([data.off + o, n, n / t.bytesPerFrame]); }
+  t.bytes = usable; t.duration = usable / t.bytesPerFrame / comm.rate; t.bitrate = comm.rate * comm.channels * t.bits;
+  t.origCodec = 'AIFF'; t.wholeFileCopy = { ext: 'aiff', file };
+  return audioSource(file, 'AIFF', t);
+}
+
+const MP3_BR = {
+  '1,1': [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+  '1,2': [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+  '1,3': [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+  '2,1': [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+  '2,2': [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+  '2,3': [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+};
+function mp3Header(b, o) {
+  if (b[o] !== 0xFF || (b[o + 1] & 0xE0) !== 0xE0) return null;
+  const ver = (b[o + 1] >> 3) & 3, lay = (b[o + 1] >> 1) & 3, bri = b[o + 2] >> 4, sri = (b[o + 2] >> 2) & 3;
+  if (ver === 1 || lay === 0 || bri === 0 || bri === 15 || sri === 3) return null;
+  const v1 = ver === 3, layer = 4 - lay;
+  const rate = [44100, 48000, 32000][sri] / (v1 ? 1 : ver === 2 ? 2 : 4);
+  const br = MP3_BR[(v1 ? 1 : 2) + ',' + layer][bri] * 1000, pad = (b[o + 2] >> 1) & 1;
+  const len = layer === 1 ? (Math.floor(12 * br / rate) + pad) * 4 : Math.floor((layer === 3 && !v1 ? 72 : 144) * br / rate) + pad;
+  const samples = layer === 1 ? 384 : layer === 3 && !v1 ? 576 : 1152;
+  return { ver, layer, rate, len, samples, channels: ((b[o + 3] >> 6) & 3) === 3 ? 1 : 2 };
+}
+
+/* MP3: index every frame, so parts can be copied exactly and links read in pieces. */
+async function openMp3(file) {
+  let p = 0;
+  const id3 = await readBytes(file, 0, 10);
+  if (fcc(id3, 0).startsWith('ID3')) p = 10 + (((id3[6] & 127) << 21) | ((id3[7] & 127) << 14) | ((id3[8] & 127) << 7) | (id3[9] & 127)) + (id3[5] & 0x10 ? 10 : 0);
+  const offs = [], sizes = [];
+  let first = null, buf = new Uint8Array(0), bufStart = p, misses = 0, gapless = null;
+  const end = file.size;
+  while (p + 4 <= end) {
+    if (p + 4 > bufStart + buf.length) { buf = await readBytes(file, p, 4 << 20); bufStart = p; if (buf.length < 4) break; }
+    const o = p - bufStart;
+    if (buf[o] === 0x54 && buf[o + 1] === 0x41 && buf[o + 2] === 0x47 && end - p <= 128 + 4) break; // ID3v1 tag
+    const h = mp3Header(buf, o);
+    if (h && (!first || (h.ver === first.ver && h.layer === first.layer && h.rate === first.rate)) && p + h.len <= end) {
+      if (!first) {
+        // Confirm a real stream starts here: the next frame must follow.
+        const nx = await readBytes(file, p + h.len, 4), h2 = mp3Header(nx, 0);
+        if (p + h.len < end - 4 && !(h2 && h2.rate === h.rate && h2.layer === h.layer)) { p++; continue; }
+        first = h;
+        const fb = await readBytes(file, p, Math.min(h.len, 400)), tx = new TextDecoder('latin1').decode(fb);
+        const xi = Math.max(tx.indexOf('Xing'), tx.indexOf('Info'));
+        if (xi >= 0 || tx.includes('VBRI')) {
+          // Header frame without audio. Its LAME tag says how much silence the encoder added.
+          if (xi >= 0 && xi + 8 <= fb.length) {
+            const fl = u32(fb, xi + 4);
+            const lt = xi + 8 + (fl & 1 ? 4 : 0) + (fl & 2 ? 4 : 0) + (fl & 4 ? 100 : 0) + (fl & 8 ? 4 : 0);
+            if (lt + 24 <= fb.length && /^(LAME|Lavc|Lavf|GOGO)/.test(tx.slice(lt, lt + 4))) {
+              const d = (fb[lt + 21] << 4) | (fb[lt + 22] >> 4), pd = ((fb[lt + 22] & 15) << 8) | fb[lt + 23];
+              if (d < 4000 && pd < 4000) gapless = { delay: d, padding: pd };
+            }
+          }
+          p += h.len; continue;
+        }
+      }
+      offs.push(p); sizes.push(h.len); p += h.len; misses = 0;
+    } else { p++; if (++misses > (1 << 20)) break; }
+  }
+  if (!first || !offs.length) throw new Error('No MP3 audio was found in this file.');
+  const n = offs.length, spf = first.samples;
+  const t = audioTrack(file, first.layer === 3 ? 'mp3' : 'mp2');
+  t.channels = first.channels; t.sampleRate = first.rate; t.timescale = first.rate;
+  const dts = new Float64Array(n); for (let i = 0; i < n; i++) dts[i] = i * spf;
+  t.table = { n, offsets: Float64Array.from(offs), sizes: Uint32Array.from(sizes), deltas: new Uint32Array(n).fill(spf), dts, chunkOffsets: offs, chunkSpc: [], fixedSize: 0 };
+  let bytes = 0; for (const z of sizes) bytes += z;
+  t.bytes = bytes; t.duration = n * spf / first.rate; t.bitrate = bytes * 8 / t.duration;
+  if (gapless && first.layer === 3) {
+    // Skip the encoder's delay plus the decoder's own 529 samples, like gapless players do.
+    t.editStart = gapless.delay + 529;
+    t.duration = Math.max(0, n * spf - gapless.delay - gapless.padding) / first.rate;
+  }
+  return audioSource(file, first.layer === 3 ? 'MP3' : 'MPEG audio', t);
+}
+
+/* Other audio (FLAC, OGG/Opus, AAC, AIFF…): the browser decodes the whole file. */
+async function openDecodedAudio(file, label, ext) {
+  if (file.size > 250e6) throw new Error(`This ${label} file is too large to open here (over 250 MB). Convert it to WAV or MP3 first.`);
+  const Ctx = typeof OfflineAudioContext !== 'undefined' ? OfflineAudioContext : null;
+  if (!Ctx) throw new Error(`This browser can’t decode ${label} files. Use Chrome or Edge.`);
+  const bytes = await readBytes(file, 0, file.size);
+  let rate = 48000;
+  if (label === 'FLAC' && bytes.length > 22) { const r = (bytes[18] << 12) | (bytes[19] << 4) | (bytes[20] >> 4); if (r >= 8000 && r <= 192000) rate = r; }
+  let ab;
+  try { ab = await new Ctx(1, 1, rate).decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)); }
+  catch { throw new Error(`This ${label} file couldn’t be decoded. It may be damaged, or use a codec this browser doesn’t support.`); }
+  const ch = ab.numberOfChannels, len = ab.length, inter = new Float32Array(len * ch);
+  for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < len; i++) inter[i * ch + c] = d[i]; }
+  const pcm = new Blob([inter.buffer]);
+  const t = audioTrack(pcm, 'pcm');
+  t.channels = ch; t.sampleRate = ab.sampleRate; t.bits = 32;
+  t.pcm = { bits: 32, be: false, float: true, signed: true };
+  t.bytesPerFrame = ch * 4;
+  const step = Math.floor((1 << 20) / t.bytesPerFrame) * t.bytesPerFrame;
+  t.pcmChunks = []; for (let o = 0; o < pcm.size; o += step) { const z = Math.min(step, pcm.size - o); t.pcmChunks.push([o, z, z / t.bytesPerFrame]); }
+  t.duration = len / ab.sampleRate; t.bytes = file.size; t.bitrate = file.size * 8 / t.duration;
+  t.origCodec = label; t.wholeFileCopy = { ext, file };
+  const src = audioSource(pcm, label, t); src.file = pcm; src.origFile = file;
+  return src;
+}
+
+function audioTrack(file, codec) {
+  return { id: 1, number: 1, codec, lang: 'und', name: '', isDefault: true, enabled: true, timescale: 1, table: { n: 0 } };
+}
+function audioSource(file, label, t) {
+  const src = { type: 'mp4', label, audioOnly: true, file, tracks: [t], video: null, duration: t.duration };
+  t.index = 0; t.src = src;
+  return src;
+}
+
+const AUDIO_EXTS = { mp3: 'MP3', wav: 'WAV', flac: 'FLAC', ogg: 'OGG', oga: 'OGG', opus: 'Opus', aac: 'AAC', aif: 'AIFF', aiff: 'AIFF', caf: 'CAF', weba: 'WebM audio' };
+
 /* ---------------- Common source API ---------------- */
 
 async function openVideo(file) {
@@ -1646,9 +1830,19 @@ async function openVideo(file) {
   const kind = detectContainer(head);
   if (kind === 'mp4') return openMp4(file);
   if (kind === 'mkv') return openMkv(file);
+  const ext = ((file.name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+  const tag = fcc(head, 0);
+  if (tag === 'RIFF' && fcc(head, 8) === 'WAVE') return openWav(file);
+  if (tag === 'fLaC') return openDecodedAudio(file, 'FLAC', 'flac');
+  if (tag === 'OggS') return openDecodedAudio(file, ext === 'opus' ? 'Opus' : 'OGG', ext === 'opus' ? 'opus' : 'ogg');
+  if (tag === 'FORM' && /^AIF[FC]$/.test(fcc(head, 8))) return openAiff(file);
+  if (tag === 'caff') return openDecodedAudio(file, 'CAF', 'caf');
+  if (head[0] === 0xFF && (head[1] & 0xF6) === 0xF0) return openDecodedAudio(file, 'AAC', 'aac');
+  if (tag.startsWith('ID3') || mp3Header(head, 0)) return openMp3(file);
+  if (AUDIO_EXTS[ext] && ext !== 'aif' && ext !== 'aiff') return ext === 'mp3' ? openMp3(file) : openDecodedAudio(file, AUDIO_EXTS[ext], ext);
   const names = { avi: 'AVI', ts: 'MPEG-TS (.ts / .m2ts)', mpg: 'MPEG-PS (.mpg / .vob)' };
-  if (kind) throw new Error(`${names[kind]} files aren't supported yet. Works with MP4, MOV, M4V, MKV and WebM.`);
-  throw new Error("This doesn't look like a video file this tool can read. Works with MP4, MOV, M4V, MKV and WebM.");
+  if (kind) throw new Error(`${names[kind]} files aren't supported yet. Works with MP4, MOV, M4V, MKV, WebM and audio files.`);
+  throw new Error("This doesn't look like a video or audio file this app can read. Videos: MP4, MOV, M4V, MKV, WebM. Audio: MP3, WAV, M4A, FLAC, OGG, AAC, AIFF.");
 }
 function iterateTrack(t, opts, cb) { return t.src.type === 'mp4' ? mp4Iterate(t, opts, cb) : mkvIterate(t, opts, cb); }
 
@@ -1657,6 +1851,7 @@ function iterateTrack(t, opts, cb) { return t.src.type === 'mp4' ? mp4Iterate(t,
 const COPY_EXT = { aac: 'm4a', mp3: 'mp3', mp2: 'mp2', ac3: 'ac3', eac3: 'eac3', dts: 'dts', truehd: 'thd', flac: 'flac', pcm: 'wav' };
 function copyExt(t) {
   if (t.unsupported) return null;
+  if (t.wholeFileCopy) return t.wholeFileCopy.ext;
   if (t.codec === 'flac' && !t.flacHeader) return null;
   return COPY_EXT[t.codec] || null;
 }
@@ -1762,6 +1957,11 @@ async function extractCopy(t, opts = {}) {
   const kind = copyExt(t); if (!kind) throw new Error('This track cannot be copied as-is.');
   const co = new Coalescer();
   const from = opts.from || 0, to = opts.to ?? Infinity, part = from > 0 || to < Infinity;
+  if (t.wholeFileCopy) {
+    if (part) throw new Error('Original saves the file unchanged, so it can’t save a part. Choose WAV or MP3.');
+    const f = t.wholeFileCopy.file;
+    return f.readRange ? new Blob([await readBytes(f, 0, f.size)]) : f.slice(0, f.size);
+  }
   const off = timeOffset(t);
   if (kind === 'm4a') {
     const sizes = [], durs = [];
@@ -2022,7 +2222,7 @@ class RemoteFile {
 class LinkError extends Error {}
 const PLATFORM_HOSTS = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|twitter\.com|x\.com|vimeo\.com|twitch\.tv|dailymotion\.com|reddit\.com|redd\.it|snapchat\.com|kick\.com|rumble\.com|bilibili\.com|threads\.net|linkedin\.com|pinterest\.com)$/i;
 const LINK_BLOCKED = "The site didn't let this app read the video. Most websites only allow their own pages to load their files. Download the video, then open the file here instead.";
-const TYPE_EXT = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/webm': 'webm', 'video/x-matroska': 'mkv', 'audio/mp4': 'm4a' };
+const TYPE_EXT = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v', 'video/webm': 'webm', 'video/x-matroska': 'mkv', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/flac': 'flac', 'audio/x-flac': 'flac', 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/aac': 'aac', 'audio/webm': 'weba', 'audio/aiff': 'aiff', 'audio/x-aiff': 'aiff' };
 
 /* Resolves to a RemoteFile (server allows partial reads) or a File (downloaded whole). */
 async function openUrl(raw, { onDownload, signal } = {}) {
@@ -2052,7 +2252,7 @@ async function openUrl(raw, { onDownload, signal } = {}) {
   const type = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
   if (type === 'text/html' || type === 'application/xhtml+xml') {
     try { r.body && r.body.cancel(); } catch {}
-    throw new LinkError('This link opens a web page, not a video file. Use a link that points straight to the file. It usually ends in .mp4, .mov, .mkv or .webm.');
+    throw new LinkError('This link opens a web page, not a video or audio file. Use a link that points straight to the file. It usually ends in .mp4, .mkv, .webm, .mp3 or .wav.');
   }
   if (!/\.[a-z0-9]{2,4}$/i.test(name) && TYPE_EXT[type]) name += '.' + TYPE_EXT[type];
   if (r.status === 206) {
@@ -2125,12 +2325,14 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     let s = CODEC[t.codec] || t.codec;
     if (t.codec === 'aac' && t.asc) { const ai = ascInfo(t.asc); if (ai && (ai.aot === 5 || ai.aot === 29)) s = 'HE-AAC'; }
     if (t.codec === 'pcm') s = `PCM ${t.pcm.bits}-bit${t.pcm.float ? ' float' : ''}`;
+    if (t.origCodec && t.origCodec !== 'AIFF') s = t.origCodec;
+    else if (t.origCodec === 'AIFF') s = `AIFF ${t.pcm.bits}-bit`;
     return s;
   };
   const trackTitle = (t) => {
     const l = langName(t.lang); const parts = [];
     if (l) parts.push(l); if (t.name && t.name !== l) parts.push(t.name);
-    return parts.join(' · ') || `Track ${t.index + 1}`;
+    return parts.join(' · ') || (t.src.audioOnly && t.src.tracks.length === 1 ? 'Audio' : `Track ${t.index + 1}`);
   };
   const safeName = (s) => s.replace(/ · /g, ' - ').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim();
 
@@ -2163,7 +2365,8 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
       state.src = src;
       for (const w of waves.values()) w.ac.abort();
       waves.clear();
-      const m = [fmtSize(file.size), src.type === 'mp4' ? (/\.mov$/i.test(file.name) ? 'QuickTime' : 'MP4') : (src.docType === 'webm' ? 'WebM' : 'Matroska')];
+      if (!src.video) src.audioOnly = true;
+      const m = [fmtSize(file.size), src.label || (src.type === 'mp4' ? (!src.video ? 'M4A audio' : /\.mov$/i.test(file.name) ? 'QuickTime' : 'MP4') : (src.docType === 'webm' ? (src.video ? 'WebM' : 'WebM audio') : (src.video ? 'Matroska' : 'Matroska audio')))];
       if (src.duration) m.push(fmtTime(src.duration));
       if (src.video && src.video.width) m.push(`${src.video.width}×${src.video.height}`);
       if (file.downloadedWhole) m.push('downloaded from link');
@@ -2263,7 +2466,7 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     $('f-copy').classList.toggle('off', !ext); $('fmt-copy').disabled = !ext;
     $('f-wav').classList.toggle('off', !dec); $('fmt-wav').disabled = !dec;
     $('f-mp3').classList.toggle('off', !dec); $('fmt-mp3').disabled = !dec; $('kbps').disabled = !dec;
-    if (ext) { $('copy-ext').textContent = '.' + ext; $('copy-desc').textContent = COPY_DESC[ext]; }
+    if (ext) { $('copy-ext').textContent = '.' + ext; $('copy-desc').textContent = copyDesc(t, ext); }
     else { $('copy-ext').textContent = ''; $('copy-desc').textContent = t.codec === 'opus' || t.codec === 'vorbis' ? `${codecLabel(t)} can't be copied as-is here. Use WAV or MP3.` : 'Not available for this track.'; }
     const note = $('fmt-note');
     if (t.unsupported) { note.textContent = t.unsupported; note.hidden = false; }
@@ -2294,17 +2497,21 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     if (sp) n += ` (${nameTime(sp.from)}-${nameTime(sp.end, true)})`;
     return safeName(n);
   }
+  const copyDesc = (t, ext) => t.wholeFileCopy ? `Saves your ${t.origCodec} file unchanged.` : COPY_DESC[ext];
   function updCopyForGain() {
     const t = state.track; if (!t) return;
-    const ext = copyExt(t), changed = gainDb() !== 0;
-    $('fmt-copy').disabled = !ext || changed; $('f-copy').classList.toggle('off', !ext || changed);
-    if (ext) $('copy-desc').textContent = changed ? 'Copies the audio unchanged, so it can’t change the volume. Set Volume back to 0 dB to use it.' : COPY_DESC[ext];
-    if (changed && $('fmt-copy').checked) {
+    const ext = copyExt(t), changed = gainDb() !== 0, wholeOnly = !!t.wholeFileCopy && !!getSpan();
+    const off = !ext || changed || wholeOnly;
+    $('fmt-copy').disabled = off; $('f-copy').classList.toggle('off', off);
+    if (ext) $('copy-desc').textContent = changed ? 'Copies the audio unchanged, so it can’t change the volume. Set Volume back to 0 dB to use it.'
+      : wholeOnly ? `Saves your ${t.origCodec} file unchanged, so it can’t save a part. Use WAV or MP3.` : copyDesc(t, ext);
+    if ((changed || wholeOnly) && $('fmt-copy').checked) {
       const alt = !$('fmt-mp3').disabled ? 'mp3' : !$('fmt-wav').disabled ? 'wav' : null;
       $('fmt-copy').checked = false; if (alt) $('fmt-' + alt).checked = true;
     }
   }
   function updFormat() {
+    updCopyForGain();
     document.querySelectorAll('.fmt').forEach(el => el.classList.toggle('on', el.querySelector('input').checked && !el.querySelector('input').disabled));
     const f = currentFmt(), t = state.track;
     $('chan-field').hidden = !(f === 'wav' && t.channels > 2);
@@ -2384,8 +2591,8 @@ if (typeof module !== 'undefined') module.exports = { decodeTrack, sampleRange, 
     if (!dl) { rn.hidden = true; return; }
     const size = t.src.file.size, what = sp ? 'this part' : 'this track';
     rn.textContent = dl / size > 0.6
-      ? `Saving ${what} downloads about ${fmtSize(dl)} of the ${fmtSize(size)} video. Its audio is spread finely through the whole video, so most of it has to be read.`
-      : `Saving ${what} downloads about ${fmtSize(dl)} of the ${fmtSize(size)} video. The rest is skipped.`;
+      ? `Saving ${what} downloads about ${fmtSize(dl)} of the ${fmtSize(size)} ${t.src.audioOnly ? 'file' : 'video'}. Its audio is spread finely through the whole file, so most of it has to be read.`
+      : `Saving ${what} downloads about ${fmtSize(dl)} of the ${fmtSize(size)} ${t.src.audioOnly ? 'file' : 'video'}. The rest is skipped.`;
     rn.hidden = false;
   }
 

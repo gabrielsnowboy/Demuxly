@@ -1,7 +1,7 @@
 {
   "name": "Demuxly – Video to Audio Extractor",
   "short_name": "Demuxly",
-  "description": "Pull any audio track out of a video and save it as M4A, MP3, WAV or the original format.",
+  "description": "Pull audio out of videos or open audio files, cut the part you want, set the volume, and save it as M4A, MP3, WAV or the original format.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -4,7 +4,7 @@
 
 **Video to Audio Extractor**
 
-Pull any audio track out of a video and save it as M4A, MP3, WAV or the original format. Open a file from your computer or paste a link to a video file. Runs entirely in your browser; nothing is uploaded.
+Pull any audio track out of a video, or open an audio file directly, then cut the part you want, set the volume, and save it as M4A, MP3, WAV or the original format. Open a file from your computer or paste a link. Runs entirely in your browser; nothing is uploaded.
 
 **[Open the app](https://gabrielsnowboy.github.io/Demuxly/)**
 
@@ -19,6 +19,13 @@ Open an MP4, MOV, M4V, MKV or WebM video and the app lists every audio track it 
 | **Original** | An exact copy of the track, with no quality loss. AAC is saved as `.m4a`; FLAC, MP3, AC-3, E-AC-3, DTS, TrueHD and PCM keep their own format. Fastest option. |
 | **WAV** | Uncompressed 16-bit audio, ready for editing. Surround tracks can be kept as-is or mixed to stereo. |
 | **MP3** | Stereo MP3 at 128, 192, 256 or 320 kb/s. |
+
+### Audio files too
+
+Open an audio file to cut it, check its level or change its volume, with no video needed. MP3, WAV, M4A, AIFF, FLAC, OGG, Opus and AAC all work.
+
+- **MP3, WAV, AIFF and M4A** are read in pieces, so long files open quickly. **Original** can save a part of them without re-encoding.
+- **FLAC, OGG, Opus and AAC** are decoded by your browser, up to 250 MB. **Original** saves these files unchanged, so use WAV or MP3 to save a part or a new volume.
 
 ### See the audio
 
@@ -40,10 +47,10 @@ Above the waveform, switch **Whole track** to **Part of it**. Then drag the two 
 
 Open **[Demuxly](https://gabrielsnowboy.github.io/Demuxly/)** in **Chrome** or **Edge**. To use it offline, download [`index.html`](index.html) and double-click it instead.
 
-### 1. Open a video
+### 1. Open a video or audio file
 
-- **From your computer:** drag the video onto the page, or click the drop zone and choose it.
-- **From the web:** paste a direct link to a video file, such as `https://example.com/talk.mp4`, and click **Open link**. See [Video links](#video-links) for which links work.
+- **From your computer:** drag a video or audio file onto the page, or click the drop zone and choose it.
+- **From the web:** paste a direct link to a video or audio file, such as `https://example.com/talk.mp4`, and click **Open link**. See [Video links](#video-links) for which links work.
 
 Demuxly shows the file's size, length and resolution, and lists its audio tracks.
 
